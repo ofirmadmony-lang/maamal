@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מעמ״ל</title>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #ffffff;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .card {
+      border: 1px solid #ddd;
+      border-radius: 12px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+
+    .tasks {
+      display: grid;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .task {
+      border: 1px solid #eee;
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .task-title {
+      font-weight: 600;
+    }
+
+    .muted {
+      opacity: 0.7;
+      font-size: 12px;
+    }
+
+    .buttons {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+
+    button {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+      background: white;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #f5f5f5;
+    }
+
+    .status {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid #ddd;
+      font-size: 12px;
+    }
+
+    .red { border-color: #e3b1b1; }
+    .yellow { border-color: #e3d7a0; }
+    .green { border-color: #b7e3bf; }
+  </style>
+</head>
+
+<body>
+<div class="container" id="app"></div>
+
+<script>
+(function () {
+
+  var STORAGE_KEY = "maamal_state_v3";
+
+  function uid() {
+    return "id_" + Date.now() + "_" + Math.random().toString(16).slice(2);
+  }
+
+  function nowIso() {
+    return new Date().toISOString();
+  }
+
+  function loadState() {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  }
+
+  function saveState(state) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function resetState() {
+    localStorage.removeItem(STORAGE_KEY);
+    location.reload();
+  }
+
+  function humanStatus(s) {
+    if (s === "NOT_STARTED") return "לא בוצע";
+    if (s === "IN_PROGRESS") return "בתהליך";
+    return "בוצע";
+  }
+
+  function phaseLabel(p) {
+    var map = {
+      H_15: "H עד H+15",
+      H_30: "H+15 עד H+30",
+      H_60: "H+30 עד H+1",
+      H_120: "H+1 עד H+2",
+      H_360: "H+2 עד H+6",
+      H_720: "H+6 ומעלה",
+      K_0_30: "ק עד ק+30",
+      K_30_60: "ק+30 עד ק+1",
+      K_60_120: "ק+1 עד ק+2",
+      K_120_180: "ק+2 עד ק+3",
+      K_180_PLUS: "ק+3 ואילך"
+    };
+    return map[p];
+  }
+
+  function getPhase(type, startIso) {
+    var minutes = Math.floor((Date.now() - new Date(startIso).getTime()) / 60000);
+
+    if (type === "MUNICIPAL") {
+      if (minutes <= 15) return "H_15";
+      if (minutes <= 30) return "H_30";
+      if (minutes <= 60) return "H_60";
+      if (minutes <= 120) return "H_120";
+      if (minutes <= 360) return "H_360";
+      return "H_720";
+    }
+
+    if (minutes <= 30) return "K_0_30";
+    if (minutes <= 60) return "K_30_60";
+    if (minutes <= 120) return "K_60_120";
+    if (minutes <= 180) return "K_120_180";
+    return "K_180_PLUS";
+  }
+
+  function seedTasks(eventId, type) {
+    function t(phase, title, sla) {
+      return {
+        id: uid(),
+        phase: phase,
+        title: title,
+        sla: sla,
+        status: "NOT_STARTED"
+      };
+    }
+
+    if (type === "IKLR") {
+      return [
+        t("K_0_30", "קבלת פקודה מהנפה", 30),
+        t("K_0_30", "גיוס היקל״ר", 30),
+        t("K_0_30", "תדריך מפקד ומתן תמ״צ", 30),
+        t("K_0_30", "חבירת קצין הסברה לדובר הרשות", 30)
+      ];
+    }
+
+    return [
+      t("H_15", "הזעקת מנהלים (1–2)", 15),
+      t("H_15", "חבירה ליקל״ר", 15),
+      t("H_15", "פתיחת מיגון – פתיחה מרחוק", 15),
+      t("H_15", "הפצת הנחיות מצילות חיים", 15)
+    ];
+  }
+
+  function render() {
+    var state = loadState();
+    var app = document.getElementById("app");
+
+    if (!state) {
+      app.innerHTML = `
+        <h1>מעמ״ל</h1>
+        <button onclick="startEvent('MUNICIPAL')">מעמ״ל רשות מקומית</button>
+        <button onclick="startEvent('IKLR')">מעמ״ל היקל״ר</button>
+      `;
+      return;
+    }
+
+    var phase = getPhase(state.type, state.start);
+    var tasks = state.tasks.filter(function (x) { return x.phase === phase; });
+
+    app.innerHTML = `
+      <div class="topbar">
+        <div>
+          <h1>מעמ״ל</h1>
+          <div class="muted">סוג: ${state.type === "IKLR" ? "יקל״ר" : "רשות"}</div>
+        </div>
+        <button onclick="resetState()">איפוס</button>
+      </div>
+
+      <div class="card">
+        <div><strong>שלב נוכחי:</strong> ${phaseLabel(phase)}</div>
+        <div class="muted">התחלה: ${new Date(state.start).toLocaleString()}</div>
+      </div>
+
+      <div class="tasks">
+        ${tasks.map(taskHtml).join("")}
+      </div>
+    `;
+  }
+
+  function taskHtml(t) {
+    var cls = t.status === "DONE" ? "green" :
+              t.status === "IN_PROGRESS" ? "yellow" : "red";
+
+    return `
+      <div class="task">
+        <div class="task-title">${t.title}</div>
+        <div class="muted">SLA: ${t.sla} דק׳</div>
+        <div class="status ${cls}">${humanStatus(t.status)}</div>
+        <div class="buttons">
+          <button onclick="updateStatus('${t.id}','NOT_STARTED')">לא בוצע</button>
+          <button onclick="updateStatus('${t.id}','IN_PROGRESS')">בתהליך</button>
+          <button onclick="updateStatus('${t.id}','DONE')">בוצע</button>
+        </div>
+      </div>
+    `;
+  }
+
+  window.startEvent = function (type) {
+    var state = {
+      id: uid(),
+      type: type,
+      start: nowIso(),
+      tasks: seedTasks(uid(), type)
+    };
+    saveState(state);
+    render();
+  };
+
+  window.updateStatus = function (id, status) {
+    var state = loadState();
+    for (var i = 0; i < state.tasks.length; i++) {
+      if (state.tasks[i].id === id) {
+        state.tasks[i].status = status;
+      }
+    }
+    saveState(state);
+    render();
+  };
+
+  window.resetState = resetState;
+
+  render();
+  setInterval(render, 10000);
+
+})();
+</script>
+</body>
+</html>
